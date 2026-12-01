@@ -15,12 +15,18 @@ dependencies = [
     "agentscope>=2.0,<3.0",
     "numpy>=1.26",
     "jieba>=0.42",
+    # 账号表 / 长期画像的 ORM 底座（导入即需要，不是可选项）
+    # [asyncio] 会带上 greenlet，缺了异步引擎无法导入
+    "sqlalchemy[asyncio]>=2.0",
+    # 默认 SQLite DSN 的方言驱动
+    "aiosqlite>=0.19",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
 redis = ["redis>=5.0"]
 postgres = ["psycopg[binary]>=3.1"]
+vector = ["pgvector>=0.3.0", "sentence-transformers>=2.7"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

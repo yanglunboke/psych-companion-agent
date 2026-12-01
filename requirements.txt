@@ -1,3 +1,4 @@
+# 最小可跑依赖：装完即可启动、可跑测试（不含 Redis / Postgres / 语义向量）
 fastapi>=0.115
 uvicorn>=0.30
 pydantic>=2.7
@@ -7,14 +8,16 @@ agentscope>=2.0,<3.0
 numpy>=1.26
 jieba>=0.42
 
-# 开发与测试
+# SQLAlchemy 是硬依赖：账号表与长期画像都建在它上面，
+# 即使 DB_BACKEND=memory，导入阶段也会用到。
+# 必须带 [asyncio] —— 否则缺 greenlet，导入 sqlalchemy.ext.asyncio 直接报 ImportError。
+sqlalchemy[asyncio]>=2.0
+# 默认 SQL_DSN 是 sqlite+aiosqlite:///，缺这个方言包连不上本地库。
+aiosqlite>=0.19
+
+# 测试
 pytest>=8.0
 pytest-asyncio>=0.23
 
-# 可选：真实存储后端
-redis>=5.0
-psycopg[binary]>=3.1
-
-# 可选：语义向量检索（PGVector + bge-m3）
-pgvector>=0.3.0
-sentence-transformers>=2.7
+# 需要 Redis / Postgres / 语义向量时，再装：
+#   pip install -r requirements-optional.txt

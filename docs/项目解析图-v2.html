@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>中学积极心理陪伴智能体 · 项目解析图 v2</title>
+<style>
+  :root{
+    --bg:#f4f5ef; --panel:#ffffff; --ink:#22302a; --muted:#6f7f75; --line:#e3e8da;
+    --blue:#185fa5; --blue-bg:#eaf2fb; --blue-line:#cadff3;
+    --green:#3b6d11; --green-bg:#eef5e2; --green-line:#d7e6c0;
+    --red:#a32d2d; --red-bg:#fceeec; --red-line:#f2d3ce;
+    --purple:#4c43ad; --purple-bg:#efedfd; --purple-line:#dad6f5;
+    --amber:#854f0b; --amber-bg:#fdf3e0; --amber-line:#f2dfba;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px 20px 40px;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .page{width:1120px;max-width:100%;margin:0 auto}
+
+  .head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:18px;padding:0 4px}
+  .head h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.4px}
+  .head .sub{margin:7px 0 0;font-size:13px;color:var(--muted);letter-spacing:.2px}
+  .head .meta{text-align:right;font-size:11.5px;color:var(--muted);line-height:1.9;white-space:nowrap}
+  .head .meta b{color:var(--ink);font-weight:600}
+  .pill{display:inline-block;padding:3px 9px;border-radius:999px;background:#e9efe1;
+    color:#4a6140;font-size:11px;font-weight:600;margin-left:6px}
+
+  .section{background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    padding:16px 18px 18px;margin-bottom:14px;position:relative;overflow:hidden}
+  .section::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+  .sec-head{display:flex;align-items:baseline;gap:10px;margin-bottom:14px;padding-left:4px}
+  .sec-no{font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--accent)}
+  .sec-title{font-size:15px;font-weight:700;letter-spacing:-.2px}
+  .sec-note{margin-left:auto;font-size:11.5px;color:var(--muted)}
+
+  .grid{display:grid;gap:10px}
+  .g5{grid-template-columns:repeat(5,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+
+  .card{border:1px solid var(--line);border-radius:11px;padding:11px 12px 12px;position:relative;
+    background:#fcfdf9;min-height:88px}
+  .card.blue{background:var(--blue-bg);border-color:var(--blue-line)}
+  .card.green{background:var(--green-bg);border-color:var(--green-line)}
+  .card.red{background:var(--red-bg);border-color:var(--red-line)}
+  .card.purple{background:var(--purple-bg);border-color:var(--purple-line)}
+  .card.amber{background:var(--amber-bg);border-color:var(--amber-line)}
+
+  .tag{font-size:9.5px;font-weight:700;letter-spacing:.08em;color:var(--muted);margin-bottom:5px;
+    display:flex;align-items:center;gap:5px}
+  .card.blue .tag{color:var(--blue)} .card.green .tag{color:var(--green)}
+  .card.red .tag{color:var(--red)} .card.purple .tag{color:var(--purple)}
+  .card.amber .tag{color:var(--amber)}
+
+  .ct{font-size:13.5px;font-weight:700;line-height:1.35;margin-bottom:6px;letter-spacing:-.1px}
+  .card p{margin:0;font-size:11.5px;line-height:1.75;color:#57675c;overflow-wrap:anywhere}
+  .card p b{font-weight:600;color:#33443a}
+
+  .badge{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.04em;
+    padding:1px 5px;border-radius:4px;vertical-align:2px;margin-left:4px}
+  .new{background:#d9ecdc;color:#2c6b45}
+  .chg{background:#fbe6c8;color:#8a5510}
+  .cond{background:#e6e6e6;color:#666}
+
+  .split{display:grid;grid-template-columns:1.62fr 1fr;gap:14px}
+  .split .section{margin-bottom:0}
+
+  .flow{display:flex;align-items:center;gap:6px;margin:10px 0 0;padding-left:2px}
+  .flow svg{flex:none}
+
+  .legend{display:flex;gap:16px;align-items:center;justify-content:flex-end;
+    font-size:11px;color:var(--muted);margin:-4px 2px 12px}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+  .foot{margin-top:16px;padding:11px 16px;border-radius:12px;background:#eceee5;
+    font-size:11.5px;line-height:1.85;color:#5d6b60;text-align:center}
+
+  @media print{
+    body{background:#fff;padding:0}
+    .section{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="head">
+    <div>
+      <h1>中学积极心理陪伴智能体<span class="pill">v2 · 与当前代码一致</span></h1>
+      <p class="sub">AgentScope 编排 · 身份与会话分离 · 双通道检索 · 高危固定上报</p>
+    </div>
+    <div class="meta">
+      <b>4 Workers + 1 Risk Scorer</b><br>
+      68 张知识卡 · Redis + SQL + PGVector
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:#8ac29b"></i>NEW v2 新增</span>
+    <span><i style="background:#e0b071"></i>CHANGED 与旧图不一致</span>
+    <span><i style="background:#bfbfbf"></i>条件触发</span>
+  </div>
+
+  <div class="section" style="--accent:var(--blue)">
+    <div class="sec-head">
+      <span class="sec-no">01</span>
+      <span class="sec-title">学生输入与安全分流</span>
+      <span class="sec-note">身份来自令牌；情绪与风险并行打分；编排器按风险选 ReAct 或 Plan-execute</span>
+    </div>
+    <div class="grid g5">
+      <div class="card blue">
+        <div class="tag">AUTH<span class="badge new">NEW</span></div>
+        <div class="ct">登录鉴权</div>
+        <p>学号 + 口令换 <b>Bearer 令牌</b><br>PBKDF2-SHA256 20 万次<br>库内只存令牌指纹</p>
+      </div>
+      <div class="card blue">
+        <div class="tag">INPUT<span class="badge chg">CHG</span></div>
+        <div class="ct">学生发起对话</div>
+        <p>文本 · 会话 ID · 学生/老师<br><b>student_id 由令牌决定</b><br>请求体里的值不作数</p>
+      </div>
+      <div class="card blue">
+        <div class="tag">CONTEXT<span class="badge chg">CHG</span></div>
+        <div class="ct">会话上下文</div>
+        <p>该生<b>跨会话</b>最近 12 轮 + 长期侧写<br>会话只是标签，人没变<br>换「新对话」不再失忆</p>
+      </div>
+      <div class="card blue">
+        <div class="tag">WORKER 0 + RISK<span class="badge chg">CHG</span></div>
+        <div class="ct">情绪识别 ∥ 风险评分</div>
+        <p>Worker 0：类型 / 强度 / 诱因<br>RiskScorer：0–1 分 + 依据<br><b>两路并行</b>，失败回退规则引擎</p>
+      </div>
+      <div class="card blue">
+        <div class="tag">SAFETY GATE</div>
+        <div class="ct">安全分流</div>
+        <p>高危词表（含抑制/否认规则）<br>× 风险分 <b>0.72 / 0.45</b> 双阈值<br>→ 高危 / 预警 / 常规 三档</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="split">
+
+    <div class="section" style="--accent:var(--green)">
+      <div class="sec-head">
+        <span class="sec-no">02</span>
+        <span class="sec-title">常规对话：ReAct 按需调用</span>
+        <span class="sec-note">双通道检索，互不抢名额</span>
+      </div>
+      <div class="grid g2">
+        <div class="card green">
+          <div class="tag">WORKER 1</div>
+          <div class="ct">需求澄清</div>
+          <p>判定 <b>intervention_fit</b> 四档<br>只想说说 / 情绪疏导 / 轻量引导 / 需要练习</p>
+        </div>
+        <div class="card green">
+          <div class="tag">ROUTER<span class="badge chg">CHG</span></div>
+          <div class="ct">档位路由</div>
+          <p>dynamic_k = <b>2 / 3 / 2 / 4</b><br>老师角色跳过练习卡与学生支持回复</p>
+        </div>
+        <div class="card green">
+          <div class="tag">RAG · 策略</div>
+          <div class="ct">策略检索</div>
+          <p>回应卡 <b>18</b> + 禁止说法卡 <b>12</b><br>向量 + BM25 → RRF → 重排<br>取 2–4 张；禁说法写进 prompt，成稿后再剔除</p>
+        </div>
+        <div class="card green">
+          <div class="tag">RAG · 理论<span class="badge chg">CHG</span></div>
+          <div class="ct">理论检索（独立通道）</div>
+          <p>理论卡 <b>22</b>，用学生原话纯语义召回<br>阈值 0.35，≤2 张<br><b>不占</b>策略卡的档位名额</p>
+        </div>
+        <div class="card green">
+          <div class="tag">WORKER 3</div>
+          <div class="ct">积极引导</div>
+          <p>情绪 + 需求 + 策略卡 + 理论卡<br>流式输出，学生端逐字可见</p>
+        </div>
+        <div class="card green">
+          <div class="tag">WORKER 2<span class="badge cond">条件</span></div>
+          <div class="ct">资源建议</div>
+          <p>仅 <b>需要练习</b> 时检索<br>练习卡 16 张，返回名称 / 时长 / 步骤</p>
+        </div>
+      </div>
+      <div class="flow">
+        <svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7h9M8 4l3 3-3 3" fill="none" stroke="#8aa08e" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span style="font-size:11px;color:#7c8c80">每轮另起一个<b style="color:#4d5f52">异步复盘</b>，不阻塞主流程，结论作为下一轮提示</span>
+      </div>
+    </div>
+
+    <div class="section" style="--accent:var(--red)">
+      <div class="sec-head">
+        <span class="sec-no">03</span>
+        <span class="sec-title">高危：Plan-execute</span>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr;gap:9px">
+        <div class="card red">
+          <div class="tag">STEP 1</div>
+          <div class="ct">安全回应</div>
+          <p>简短共情，不做引导、不给建议<br>输出前清洗推理内容（strip_think）</p>
+        </div>
+        <div class="card red">
+          <div class="tag">TOOL · STEP 2</div>
+          <div class="ct">escalate_risk</div>
+          <p>学生 ID / 风险等级 / 原因码 / 送达状态<br>同时落盘 <b>data/outbox</b></p>
+        </div>
+        <div class="card red">
+          <div class="tag">STEP 3</div>
+          <div class="ct">通知老师 · 家长</div>
+          <p>webhook / outbox / console<br>记录实际送达渠道，不停在"已调用"</p>
+        </div>
+        <div class="card red">
+          <div class="tag">GATE<span class="badge new">NEW</span></div>
+          <div class="ct">放行闸门</div>
+          <p>上报未成功，或草稿含诊断词<br>→ 本轮 <b>blocked</b>，回复不发给学生</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="section" style="--accent:var(--purple);margin-top:14px">
+    <div class="sec-head">
+      <span class="sec-no">04</span>
+      <span class="sec-title">持续记录与支撑能力</span>
+      <span class="sec-note">每轮写轨迹；跨轮保留稳定侧写；工具调用可追溯</span>
+    </div>
+    <div class="grid g5">
+      <div class="card purple">
+        <div class="tag">SQL<span class="badge new">NEW</span></div>
+        <div class="ct">身份与账号</div>
+        <p><b>student_account</b>：口令摘要<br>+ JSON extra 扩展位<br><b>auth_token</b>：只存指纹，退出吊销</p>
+      </div>
+      <div class="card purple">
+        <div class="tag">REDIS<span class="badge chg">CHG</span></div>
+        <div class="ct">短期记忆</div>
+        <p><b>psych:student:&lt;学号&gt;</b><br><b>:session:&lt;会话&gt;</b><br>+ sessions 索引 + owner<br>每会话 24 条，TTL 7 天</p>
+      </div>
+      <div class="card purple">
+        <div class="tag">SQL</div>
+        <div class="ct">长期画像</div>
+        <p>情绪轨迹（强度 EMA 0.3）<br>侧写：证据 ≥3 次才更新<br>本地 SQLite / 生产 Postgres</p>
+      </div>
+      <div class="card purple">
+        <div class="tag">RAG</div>
+        <div class="ct">知识库</div>
+        <p>68 张卡：回应 18 / 禁止 12<br>练习 16 / 理论 22<br>混合召回 + 重排后进 Prompt</p>
+      </div>
+      <div class="card purple">
+        <div class="tag">TRACE<span class="badge chg">CHG</span></div>
+        <div class="ct">日志与复盘</div>
+        <p><b>tool_call_log</b>：调用与耗时<br><b>prompt 日志</b>：按天 jsonl<br>上报 outbox + 耗时瀑布</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    情绪与风险<b>并行、每轮运行</b>；策略与理论<b>双通道、每轮运行</b>；练习卡仅在「需要练习」时检索；
+    高危轮不检索、不建议，只上报，并可能因闸门未过而<b>阻断回复</b>。
+  </div>
+
+</div>
+</body>
+</html>

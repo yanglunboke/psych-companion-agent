@@ -1,0 +1,13 @@
+# 可选依赖：按需安装。装了之后对应的 .env 开关才生效。
+
+# ---------- MEMORY_BACKEND=redis ----------
+redis>=5.0
+
+# ---------- SQL 指向 Postgres（POSTGRES_DSN / SQL_DSN） ----------
+psycopg[binary]>=3.1
+
+# ---------- VECTOR_BACKEND=pgvector + EMBEDDING_BACKEND=bge ----------
+# 注意：sentence-transformers 会连带安装 torch，约 2GB。
+# 只想要进程内哈希向量（默认）就不必装。
+pgvector>=0.3.0
+sentence-transformers>=2.7

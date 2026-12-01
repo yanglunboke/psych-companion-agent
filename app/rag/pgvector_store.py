@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy as np
 
+from app.config import sqlalchemy_engine_kwargs
+
 logger = logging.getLogger(__name__)
 
 #: 向量维度（bge-m3 默认 1024）。切换模型时同步改这里或改为运行时探测。
@@ -83,7 +85,9 @@ class PgVectorStore:
 
         self._Base = Base
         self._Row = CardVectorRow
-        self._engine = create_async_engine(self.dsn, echo=self._echo, future=True)
+        self._engine = create_async_engine(
+            self.dsn, echo=self._echo, future=True, **sqlalchemy_engine_kwargs(self.dsn)
+        )
         self._sessionmaker = async_sessionmaker(
             self._engine, expire_on_commit=False
         )

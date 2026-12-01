@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -62,8 +62,10 @@ class Settings(BaseSettings):
     memory_backend: Literal["memory", "redis"] = "memory"
     redis_url: str = "redis://127.0.0.1:6379/0"
     redis_key_prefix: str = "psych"
-    #: 长期存储后端：memory（进程内）/ sql（Postgres 生产 / SQLite 本地）
-    db_backend: Literal["memory", "sql"] = "memory"
+    #: 长期存储后端：memory（进程内）/ sql（Postgres 生产 / SQLite 本地）。
+    #: 默认 sql：SQLite 零配置、开箱就有持久化（账号、画像、原话），
+    #: 否则"重启后登录没了"是新拉代码的人最容易踩的坑。连不上会自动降级。
+    db_backend: Literal["memory", "sql"] = "sql"
     #: SQLAlchemy 异步 DSN。生产：postgresql+psycopg://user:pw@host:5432/psych
     #: 本地：sqlite+aiosqlite:///./data/psych_companion.db
     sql_dsn: str = "sqlite+aiosqlite:///./data/psych_companion.db"
@@ -174,6 +176,38 @@ class Settings(BaseSettings):
         return value
 
 
+def ensure_sqlite_parent(dsn: str) -> None:
+    """为 SQLite 的 DSN 补出父目录。
+
+    SQLite 不会自己建目录：``data/`` 不存在时建连直接抛
+    ``OperationalError: unable to open database file``。空目录又不进 git，
+    所以刚克隆下来的仓库天然没有 ``data/`` —— 这会让存储静默降级到进程内，
+    表现为"能用但一重启就失忆"，很难查。建引擎前先补一下最省事。
+    """
+    if not dsn.startswith("sqlite"):
+        return
+    _, _, tail = dsn.partition(":///")
+    # 内存库（``:memory:``）没有文件，跳过
+    if not tail or tail.startswith(":"):
+        return
+    path = Path(tail).expanduser()
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def sqlalchemy_engine_kwargs(dsn: str, *, connect_timeout: int = 3) -> dict[str, Any]:
+    """按 DSN 给出建引擎时的连接参数。
+
+    Postgres 不给超时的话，服务端不在线时会阻塞到 TCP 自己放弃（实测启动
+    卡 90–100 秒才降级），本机没起 Docker 的人会以为"程序挂了"。
+    这里统一加 3 秒上限，让"连不上"变成一条快速、明确的 WARNING。
+    """
+    if dsn.startswith(("postgresql", "postgres")):
+        return {"connect_args": {"connect_timeout": connect_timeout}}
+    return {}
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """返回进程内单例配置。"""
@@ -189,6 +223,8 @@ def reload_settings() -> Settings:
 __all__ = [
     "PROJECT_ROOT",
     "Settings",
+    "ensure_sqlite_parent",
     "get_settings",
     "reload_settings",
+    "sqlalchemy_engine_kwargs",
 ]

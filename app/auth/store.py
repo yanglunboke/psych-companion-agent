@@ -32,6 +32,8 @@ from app.auth.security import (
     verify_password,
 )
 
+from app.config import ensure_sqlite_parent, sqlalchemy_engine_kwargs
+
 
 @dataclass(slots=True)
 class Account:
@@ -167,7 +169,10 @@ class SqlAuthStore:
 
     def __init__(self, dsn: str, *, echo: bool = False) -> None:
         self.dsn = dsn
-        self.engine: AsyncEngine = create_async_engine(dsn, echo=echo, future=True)
+        ensure_sqlite_parent(dsn)
+        self.engine: AsyncEngine = create_async_engine(
+            dsn, echo=echo, future=True, **sqlalchemy_engine_kwargs(dsn)
+        )
         self.sessionmaker: async_sessionmaker[AsyncSession] = async_sessionmaker(
             self.engine, expire_on_commit=False
         )
