@@ -87,7 +87,8 @@ class Settings(BaseSettings):
     embedding_backend: Literal["hashing", "bge"] = "hashing"
     #: 语义向量模型（embedding_backend=bge 时生效）
     embedding_model: str = "BAAI/bge-m3"
-    #: 向量持久化：memory（进程内，默认）/ pgvector（Postgres + pgvector）
+    #: 向量后端：memory（进程内索引，默认，零依赖）/ pgvector（Postgres + pgvector，
+    #: 卡片全量元数据+向量入库、向量召回走 PG 余弦最近邻，内存索引仅作兜底）
     vector_backend: Literal["memory", "pgvector"] = "memory"
     #: PGVector 连接串（vector_backend=pgvector 时生效）
     #: 形如 postgresql+psycopg://user:pw@host:5432/psych
@@ -114,8 +115,10 @@ class Settings(BaseSettings):
     #: 走独立检索通道，**不占**策略卡的档位 K 名额。
     theory_top_k: int = 2
     #: 理论卡的独立重排阈值（低于策略卡的 0.45——理论卡无场景匹配，
-    #: 分数量纲不同，共用阈值会误杀大部分理论卡）
-    theory_rerank_min_score: float = 0.35
+    #: 分数量纲不同，共用阈值会误杀大部分理论卡）。用真实历史对话回放
+    #: 标定：错配 top1 分约 0.32~0.39，相关命中约 0.45+，取 0.42 作
+    #: 「宁缺毋滥」分界（空命中则本论不喂理论卡）。
+    theory_rerank_min_score: float = 0.42
 
     # ---------------- Prompt 日志 ----------------
     #: 是否把每次 AI 调用的 system prompt / user message 落盘

@@ -84,7 +84,7 @@ class GuidanceWorker(BaseWorker):
                 keywords=[query],
             )
             result = await self.retriever.asearch(
-                structured, collections=["student_reply", "ban", "theory"]
+                structured, collections=["student_reply", "theory"]
             )
             lines = [f"- {c.card_id}：{c.text}" for c in result.selected]
             return ToolResponse(

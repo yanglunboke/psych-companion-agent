@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         gold = item["gold_card_id"]
         variant = item["variant"]
 
-        result = retriever.search(query, collections=["student_reply", "ban"])
+        result = retriever.search(query, collections=["student_reply"])
 
         # A：只走向量
         vector_ids = [c.card_id for c in result.recalled_vector][: args.top_k]
@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
                 steps=item["steps"],
                 keywords=item["keywords"],
             )
-            res = retriever.search(query, collections=["student_reply", "ban"])
+            res = retriever.search(query, collections=["student_reply"])
             ids = [c.card_id for c in res.recalled_vector][: args.top_k]
             if item["gold_card_id"] in ids:
                 hit += 1

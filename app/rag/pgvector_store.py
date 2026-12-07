@@ -1,15 +1,22 @@
-"""PGVector 持久化向量存储。
+"""PGVector 持久化向量存储 —— 策略卡的**权威存储**。
 
-把卡片向量落进带 ``pgvector`` 扩展的 Postgres，让"向量召回"这一路不再依赖
-进程内哈希向量，而是真正的语义向量 + 可持久化 / 可扩展的最近邻检索。
+把卡片**全量**（元数据 + 向量）落进带 ``pgvector`` 扩展的 Postgres，让 Postgres
+成为策略知识库的共享、持久、可扩展的唯一权威来源：
+
+* **向量召回**：直接查 PG 的余弦最近邻（ANN），不再依赖进程内哈希向量；
+* **卡片元数据**：``scene / title / text / payload / keywords`` 全量入库，
+  检索的重排、BM25、截断都能从库里读回卡片，进程内 ``CardIndex`` 只在
+  PG 不可用时兜底；
+* **JSON 只是导入源**：``app/data/cards/*.json`` 只在首次导入、卡片新增或
+  改动时把增量同步进 PG，不反向覆盖库里的权威数据。
 
 设计原则沿用整个记忆层的口径：
 
 * **可降级**：连不上 Postgres、或 ``pgvector`` 扩展未启用时，上层回退到
   进程内 ``CardIndex``（内存哈希/内存向量），服务照常能跑；
 * **幂等建表**：``create_all`` + 保证扩展已启用；重复调用无副作用；
-* **接口最小**：只暴露 ``upsert`` / ``search`` / ``delete``，与
-  :class:`app.rag.retriever.Retriever` 解耦，检索四步管线无需改动。
+* **接口最小**：暴露 ``upsert`` / ``search`` / ``delete`` / ``fetch_all``，
+  与 :class:`app.rag.retriever.Retriever` 解耦。
 
 生产建议索引：卡片量级小（几十张）用 IVFFlat 即可；量大再换 HNSW。
 """
@@ -39,6 +46,15 @@ _IVFFLAT_INDEX = (
 _CONTENT_HASH_COLUMN = (
     "ALTER TABLE card_vectors ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64)"
 )
+#: 卡片元数据列（幂等补列）。把卡片从"只存向量"升级为"全量权威存储"，
+#: 检索的重排 / BM25 / 截断都能从库里读回完整卡片，进程内索引只作兜底。
+_METADATA_COLUMNS = (
+    "ALTER TABLE card_vectors ADD COLUMN IF NOT EXISTS scene VARCHAR(64)",
+    "ALTER TABLE card_vectors ADD COLUMN IF NOT EXISTS title VARCHAR(255)",
+    "ALTER TABLE card_vectors ADD COLUMN IF NOT EXISTS text TEXT",
+    "ALTER TABLE card_vectors ADD COLUMN IF NOT EXISTS payload JSONB",
+    "ALTER TABLE card_vectors ADD COLUMN IF NOT EXISTS keywords JSONB",
+)
 
 
 class PgVectorStore:
@@ -62,6 +78,7 @@ class PgVectorStore:
             Float,
             Integer,
             String,
+            Text,
         )
         from sqlalchemy.ext.asyncio import (  # noqa: PLC0415
             AsyncSession,
@@ -82,6 +99,12 @@ class PgVectorStore:
             embedding: Any = Column(Vector(self.dim))
             #: 检索文本的内容指纹，用于判断向量是否过期
             content_hash: Any = Column(String(64), default="")
+            #: 卡片元数据（权威存储，检索从库里读回完整卡片）
+            scene: Any = Column(String(64), default="")
+            title: Any = Column(String(255), default="")
+            text: Any = Column(Text, default="")
+            payload: Any = Column(JSON, default=dict)
+            keywords: Any = Column(JSON, default=list)
 
         self._Base = Base
         self._Row = CardVectorRow
@@ -103,15 +126,21 @@ class PgVectorStore:
                 await conn.exec_driver_sql(_ENABLE_EXTENSION)
             await conn.run_sync(self._Base.metadata.create_all)
             if conn.dialect.name == "postgresql":
-                # 老表补列（幂等）
+                # 老表补列（幂等）：向量指纹列 + 卡片元数据列
                 await conn.exec_driver_sql(_CONTENT_HASH_COLUMN)
+                for ddl in _METADATA_COLUMNS:
+                    await conn.exec_driver_sql(ddl)
                 await conn.exec_driver_sql(_IVFFLAT_INDEX)
 
-    async def upsert_many(self, items: list[tuple[str, str, np.ndarray, str]]) -> None:
-        """批量写入 ``(card_id, collection, embedding, content_hash)``。
+    async def upsert_many(
+        self,
+        items: list[tuple[str, str, np.ndarray, str, dict]],
+    ) -> None:
+        """批量写入 ``(card_id, collection, embedding, content_hash, meta)``。
 
+        ``meta`` 是卡片全量元数据字典：``scene / title / text / payload / keywords``。
         用 Postgres 的 ``INSERT ... ON CONFLICT DO UPDATE`` 做 upsert，
-        重复写入同一 card_id 时覆盖向量与内容指纹。
+        重复写入同一 card_id 时覆盖向量、内容指纹与元数据。
         """
         if not items:
             return
@@ -124,8 +153,13 @@ class PgVectorStore:
                 "collection": collection,
                 "embedding": np.asarray(vec, dtype=np.float32).tolist(),
                 "content_hash": content_hash,
+                "scene": (meta or {}).get("scene", ""),
+                "title": (meta or {}).get("title", ""),
+                "text": (meta or {}).get("text", ""),
+                "payload": (meta or {}).get("payload", {}),
+                "keywords": (meta or {}).get("keywords", []),
             }
-            for card_id, collection, vec, content_hash in items
+            for card_id, collection, vec, content_hash, meta in items
         ]
         async with sessionmaker() as session:
             stmt = pg_insert(self._Row).values(rows)
@@ -135,6 +169,11 @@ class PgVectorStore:
                     "collection": stmt.excluded.collection,
                     "embedding": stmt.excluded.embedding,
                     "content_hash": stmt.excluded.content_hash,
+                    "scene": stmt.excluded.scene,
+                    "title": stmt.excluded.title,
+                    "text": stmt.excluded.text,
+                    "payload": stmt.excluded.payload,
+                    "keywords": stmt.excluded.keywords,
                 },
             )
             await session.execute(stmt)
@@ -173,22 +212,20 @@ class PgVectorStore:
                 (row.card_id, row.collection, float(row.sim)) for row in result.all()
             ]
 
-    async def fetch_all(self) -> list[tuple[str, str, np.ndarray, str]]:
-        """读出库里全部向量与内容指纹。
+    async def fetch_all(self) -> list[tuple[str, str, np.ndarray, str, dict]]:
+        """读出库里全部卡片（向量 + 内容指纹 + 全量元数据）。
 
-        供启动时装载：把已持久化的向量灌回内存索引，省掉重新编码
-        （bge-m3 编码几十张卡要几十秒）。内容指纹用于判断向量是否过期。
+        返回 ``[(card_id, collection, embedding, content_hash, meta), ...]``，
+        ``meta`` 含 ``scene / title / text / payload / keywords``。供启动时：
+        * 把已持久化的向量灌回内存索引，省掉重新编码；
+        * 用库里的卡片元数据重建内存 ``CardIndex``（PG 不可用时的兜底）。
+        内容指纹用于判断向量是否过期。
         """
         _, sessionmaker = self._build_engine()
         from sqlalchemy import select  # noqa: PLC0415
 
         async with sessionmaker() as session:
-            stmt = select(
-                self._Row.card_id,
-                self._Row.collection,
-                self._Row.embedding,
-                self._Row.content_hash,
-            )
+            stmt = select(self._Row)
             result = await session.execute(stmt)
             return [
                 (
@@ -196,8 +233,15 @@ class PgVectorStore:
                     row.collection,
                     np.asarray(row.embedding, dtype=np.float32),
                     row.content_hash or "",
+                    {
+                        "scene": row.scene or "",
+                        "title": row.title or "",
+                        "text": row.text or "",
+                        "payload": row.payload or {},
+                        "keywords": row.keywords or [],
+                    },
                 )
-                for row in result.all()
+                for row in result.scalars().all()
             ]
 
     async def delete_missing(self, keep_ids: list[str]) -> int:

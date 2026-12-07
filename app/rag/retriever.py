@@ -16,14 +16,18 @@ IDF 词项覆盖 + 余弦），生产可替换为真实 cross-encoder 模型（�
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
 from app.rag.index import CardIndex, IndexedCard
 from app.schemas import RetrievedCard, RetrievalResult, StructuredQuery
+
+logger = logging.getLogger(__name__)
 
 
 class CrossEncoderReranker:
@@ -158,9 +162,10 @@ class RetrieverConfig:
     card_char_budget: int = 1200
     #: 理论卡的**独立**重排阈值。理论卡没有场景约束（``scene="*"``），
     #: 重排分天然低于策略卡（策略卡靠场景匹配直接拿 0.45），
-    #: 共用一个阈值会把大部分理论卡误杀——实测「我一点优点都没有」
-    #: 的 top1 得分 0.436，差 0.014 就被 0.45 挡在门外。
-    theory_rerank_min_score: float = 0.35
+    #: 共用一个阈值会把大部分理论卡误杀。用真实历史对话回放标定：
+    #: 错配（「成熟防御」硬塞给「考砸了」「玩手机」）top1 分约 0.32~0.39，
+    #: 真正相关命中约 0.45+，故取 0.42 作「宁缺毋滥」分界。
+    theory_rerank_min_score: float = 0.42
 
 
 class Retriever:
@@ -171,10 +176,15 @@ class Retriever:
         index: CardIndex,
         config: RetrieverConfig | None = None,
         reranker: CrossEncoderReranker | None = None,
+        vector_store: Any | None = None,
     ) -> None:
         self.index = index
         self.config = config or RetrieverConfig()
         self.reranker = reranker or LocalCrossEncoder(index)
+        #: 共享向量库（PGVector）。非 None 时"向量召回"这一路改走 PG 的
+        #: 余弦最近邻，卡片元数据仍从内存 ``CardIndex`` 读（BM25 / 重排 /
+        #: 截断不依赖 PG）。PG 不可用（未装配 / 查询报错）时回退到内存召回。
+        self.vector_store = vector_store
 
     # ------------------------------------------------------------------
     def effective_vector_min_score(self) -> float:
@@ -199,13 +209,15 @@ class Retriever:
         max_selected: int | None = None,
         min_score: float | None = None,
     ) -> RetrievalResult:
-        """执行完整四步检索。
+        """执行完整四步检索（内存召回路径）。
 
         ``max_selected`` 覆盖"档位 K"（动态 K），用于把**理论卡**这类
         补充素材与策略卡分开限流——理论卡不该挤占策略卡的档位名额。
 
-        ``min_score`` 覆盖重排阈值。理论卡与策略卡的分数量纲不同
-        （理论卡无场景匹配），需要各自独立的阈值。
+        ``min_score`` 覆盖**向量召回阈值**（余弦相似度下限），仅当显式
+        传入时生效，默认用 ``effective_vector_min_score()``。重排阈值不
+        走此参数——它按 ``query.collection`` 在 ``_finish_pipeline`` 里
+        自动选择（策略卡 ``rerank_min_score``，理论卡 ``theory_rerank_min_score``）。
         """
         collections = collections or [query.collection]
         candidates = [c for col in collections for c in self.index.by_collection(col)]
@@ -214,11 +226,31 @@ class Retriever:
 
         t_all = time.perf_counter()
 
-        # ---------- 步骤 1：召回（向量 ∥ BM25） ----------
-        min_score = self.effective_vector_min_score()
+        # ---------- 步骤 1：召回（内存向量 ∥ BM25） ----------
+        if min_score is None:
+            min_score = self.effective_vector_min_score()
         t_embed = time.perf_counter()
         qv = self.index.embedder.embed(query.to_query_string())
         embed_ms = (time.perf_counter() - t_embed) * 1000
+        vector_scored = self._vector_recall_memory(candidates, qv, min_score)
+
+        return self._finish_pipeline(
+            query,
+            vector_scored,
+            candidates,
+            max_selected=max_selected,
+            t_all=t_all,
+            embed_ms=embed_ms,
+        )
+
+    # ------------------------------------------------------------------
+    def _vector_recall_memory(
+        self,
+        candidates: list[IndexedCard],
+        qv: np.ndarray,
+        min_score: float,
+    ) -> list[tuple[IndexedCard, float]]:
+        """内存向量召回：对候选卡逐条算余弦，过滤后取 top-k。"""
         vector_scored: list[tuple[IndexedCard, float]] = []
         for card in candidates:
             if card.vector is None:
@@ -227,17 +259,31 @@ class Retriever:
             if sim >= min_score:
                 vector_scored.append((card, sim))
         vector_scored.sort(key=lambda item: item[1], reverse=True)
-        vector_scored = vector_scored[: self.config.recall_top_k]
+        return vector_scored[: self.config.recall_top_k]
 
+    # ------------------------------------------------------------------
+    def _finish_pipeline(
+        self,
+        query: StructuredQuery,
+        vector_scored: list[tuple[IndexedCard, float]],
+        candidates: list[IndexedCard],
+        *,
+        max_selected: int | None,
+        t_all: float,
+        embed_ms: float,
+    ) -> RetrievalResult:
+        """完成检索后三步：RRF 融合 → 重排 → 截断，并组装结果。
+
+        向量召回这一步已由调用方完成（内存路径或 PG 路径），此处只做后续。
+        """
+        # ---------- 步骤 2：RRF 融合 ----------
+        vector_rank = {card.card_id: i + 1 for i, (card, _) in enumerate(vector_scored)}
         bm25 = self.index.bm25()
         bm25_hits = bm25.search(
             query.to_query_string(),
             top_k=self.config.recall_top_k,
             allowed={c.card_id for c in candidates},
         )
-
-        # ---------- 步骤 2：RRF 融合 ----------
-        vector_rank = {card.card_id: i + 1 for i, (card, _) in enumerate(vector_scored)}
         bm25_rank = {doc_id: i + 1 for i, (doc_id, _) in enumerate(bm25_hits)}
         card_by_id = {c.card_id: c for c in candidates}
 
@@ -267,7 +313,14 @@ class Retriever:
 
         # ---------- 步骤 3：重排（读正文） ----------
         t_rerank = time.perf_counter()
-        threshold = self.config.rerank_min_score if min_score is None else min_score
+        # 重排阈值与向量召回阈值是两种语义（分数量纲不同），必须解耦：
+        # 理论卡无场景匹配，重排分天然低于策略卡，需独立阈值（否则会被
+        # 策略卡的 0.45 误杀，实测「我一点优点都没有」top1 仅 0.436）。
+        threshold = (
+            self.config.theory_rerank_min_score
+            if query.collection == "theory"
+            else self.config.rerank_min_score
+        )
         reranked: list[RetrievedCard] = []
         for item in fused:
             card = card_by_id[item.card_id]
@@ -335,18 +388,74 @@ class Retriever:
         max_selected: int | None = None,
         min_score: float | None = None,
     ) -> RetrievalResult:
-        """异步版 ``search``：把同步检索（含 CPU 编码）放到线程池执行。
+        """异步版检索。
 
-        ``model.encode()`` 是纯 CPU 的同步调用，直接在事件循环里跑会**卡住
-        整个进程**——冷启动时是 20–30 秒，热路径每轮也有 0.4 秒左右，期间
-        ``/health``、其他学生的对话全部停摆。放进线程池后，事件循环始终可响应。
+        共享向量库（PGVector）可用时，**向量召回**走 PG 的余弦最近邻，
+        其余步骤（RRF / 重排 / 截断）仍在进程内完成；PG 不可用则整体回退
+        到内存召回路径。CPU 密集的编码与重排仍放到线程池，避免阻塞事件循环。
         """
+        collections = collections or [query.collection]
+        candidates = [c for col in collections for c in self.index.by_collection(col)]
+        if not candidates:
+            return RetrievalResult(query=query, dynamic_k=0)
+
+        if self.vector_store is not None:
+            try:
+                return await self._asearch_pg(
+                    query, candidates, collections, max_selected, min_score
+                )
+            except Exception as exc:  # noqa: BLE001 - PG 抖动时回退内存召回
+                logger.warning("PG 向量召回失败（%s），回退内存召回", exc)
+
         return await asyncio.to_thread(
             self.search,
             query,
             collections=collections,
             max_selected=max_selected,
             min_score=min_score,
+        )
+
+    async def _asearch_pg(
+        self,
+        query: StructuredQuery,
+        candidates: list[IndexedCard],
+        collections: list[str],
+        max_selected: int | None,
+        min_score: float | None,
+    ) -> RetrievalResult:
+        """共享向量库路径：向量召回查 PG，其余步骤走内存管线。"""
+        t_all = time.perf_counter()
+        # 向量召回阈值（余弦相似度），与重排阈值无关：理论卡的重排阈值
+        # 由 _finish_pipeline 按 collection 独立选择，不再被这里覆盖。
+        vector_min = min_score if min_score is not None else self.effective_vector_min_score()
+
+        # 查询向量（CPU 编码放线程池）
+        t_embed = time.perf_counter()
+        qv = await asyncio.to_thread(self.index.embedder.embed, query.to_query_string())
+        embed_ms = (time.perf_counter() - t_embed) * 1000
+
+        # 向量召回：查 PG 余弦最近邻，映射回内存卡片
+        hits = await self.vector_store.search(
+            qv, top_k=self.config.recall_top_k, collections=collections
+        )
+        by_id = {c.card_id: c for c in candidates}
+        vector_scored: list[tuple[IndexedCard, float]] = []
+        for card_id, _collection, sim in hits:
+            card = by_id.get(card_id)
+            if card is None:
+                continue
+            if sim >= vector_min:
+                vector_scored.append((card, sim))
+
+        # 后三步（RRF + 重排 + 截断）在线程池里跑
+        return await asyncio.to_thread(
+            self._finish_pipeline,
+            query,
+            vector_scored,
+            candidates,
+            max_selected=max_selected,
+            t_all=t_all,
+            embed_ms=embed_ms,
         )
 
     # ------------------------------------------------------------------

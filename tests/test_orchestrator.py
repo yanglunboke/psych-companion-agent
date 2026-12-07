@@ -51,10 +51,9 @@ async def test_normal_turn_runs_react_path(container) -> None:
     assert done["emotion"]["emotion_type"] == "沮丧"
     assert done["emotion"]["cause_domain"] == "学业"
     assert done["needs"]["intervention_fit"] == InterventionFit.轻量引导.value
-    # 轻量引导 → 只取 2 张卡：回应策略卡 + 禁止说法卡
+    # 轻量引导 → 只取 1 张回应策略卡
     ids = [c["card_id"] for c in done["retrieved"]]
-    assert "scene_exam_failure" in ids
-    assert "ban_exam_failure" in ids
+    assert "S01" in ids
     assert len(ids) <= 2
     # 不该在轻量引导时误推练习
     assert done["exercise"] is None

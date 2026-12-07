@@ -367,18 +367,16 @@ def compose_reply(
 ) -> str:
     """按"共情接纳 → 拆解 → 韧性 → 只问一个问题"生成回复。
 
-    若检索到了策略卡，其 ``must`` 步骤会被显式落到回复里；禁止说法卡在
-    最后做一次剔除，保证"策略卡 + 禁止说法卡"确实作用于生成结果。
+    若检索到了策略卡，其 ``must`` 步骤会被显式落到回复里。
+    禁止说法（旧版 ban 卡）已内嵌进策略卡的 ``wrong_examples`` 字段，
+    不再有独立的禁止说法卡。
     """
     strategy_card = None
-    ban_card = None
     for card in cards:
         collection = str(_card_field(card, "collection", ""))
         payload = _card_field(card, "payload", {}) or {}
         if collection == "student_reply" and payload.get("must") and strategy_card is None:
             strategy_card = card
-        if collection == "ban" and payload.get("bans") and ban_card is None:
-            ban_card = card
 
     parts: list[str] = [_acknowledge(text, emotion), _reframe(text), _resilience(profile)]
 
@@ -391,11 +389,7 @@ def compose_reply(
 
     parts.append(_one_question(text, emotion, needs))
 
-    reply = "\n".join(parts)
-    if ban_card is not None:
-        bans = (_card_field(ban_card, "payload", {}) or {}).get("bans", [])
-        reply = _apply_bans(reply, [str(b) for b in bans])
-    return reply
+    return "\n".join(parts)
 
 
 def compose_safety_reply(emotion: EmotionResult | None = None) -> str:

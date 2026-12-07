@@ -49,6 +49,8 @@ class Collection(str, Enum):
     EXERCISE = "exercise"
     #: 理论卡（积极心理学理论、研究证据），给模型提供可引用的依据
     THEORY = "theory"
+    #: 危机/高危场景卡（S30-S38），独立集合，避免被常规 ReAct 检索误拉
+    CRISIS = "crisis"
 
 
 class RiskSource(str, Enum):

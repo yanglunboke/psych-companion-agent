@@ -49,6 +49,20 @@ def content_hash_of(card: Any) -> str:
     return hashlib.sha256(card.search_text.encode("utf-8")).hexdigest()
 
 
+def card_meta_of(card: Any) -> dict[str, Any]:
+    """提取一张卡的**全量元数据**（供写入共享向量库 PG）。
+
+    与 ``PgVectorStore`` 表结构对应：``scene / title / text / payload / keywords``。
+    """
+    return {
+        "scene": card.scene,
+        "title": card.title,
+        "text": card.text,
+        "payload": dict(card.payload or {}),
+        "keywords": [str(k) for k in (card.keywords or [])],
+    }
+
+
 class Container:
     """组件容器。"""
 
@@ -91,6 +105,7 @@ class Container:
                 card_char_budget=s.card_char_budget,
                 theory_rerank_min_score=s.theory_rerank_min_score,
             ),
+            vector_store=self.vector_store,
         )
 
         # ---- 安全门 ----
@@ -215,7 +230,7 @@ class Container:
             by_id = {c.card_id: c for c in self.card_index.cards}
             loaded_ids: set[str] = set()
             stale: set[str] = set()
-            for card_id, collection, vec, content_hash in existing:
+            for card_id, collection, vec, content_hash, _meta in existing:
                 card = by_id.get(card_id)
                 # 卡片已删除或换了集合 → 这条向量该被清理，不装载
                 if card is None or card.collection != collection:
@@ -234,12 +249,24 @@ class Container:
 
             # 只编码库里没有或已过期的卡
             encoded = self.card_index.encode_missing()
-            if encoded:
-                pending = [
-                    (c.card_id, c.collection, c.vector, content_hash_of(c))
-                    for c in self.card_index.cards
-                    if c.vector is not None and c.card_id not in loaded_ids
-                ]
+
+            # JSON 只是导入源：把内存里全部卡片（全量元数据 + 向量）同步进
+            # PG，使 PG 成为权威存储。upsert 幂等，卡片量级小（几十张），
+            # 每次启动全量同步成本可忽略；这也能覆盖"库里已有、但 JSON 新增/
+            # 改动"的增量，而不只依赖"本次刚编码"这个条件（否则 hashing 后端
+            # 在库里为空时永远不会落库）。
+            pending = [
+                (
+                    c.card_id,
+                    c.collection,
+                    c.vector,
+                    content_hash_of(c),
+                    card_meta_of(c),
+                )
+                for c in self.card_index.cards
+                if c.vector is not None
+            ]
+            if pending:
                 await store.upsert_many(pending)
 
             # 清理库里已不存在（或换了集合）的卡
@@ -247,6 +274,8 @@ class Container:
 
         if store is not None:
             self.vector_store = store
+            # 让检索器在"向量召回"这一路走共享向量库（PG 不可用时 asearch 会回退）
+            self.retriever.vector_store = store
             self.vector_status = {
                 "embedder": self.embedder.name,
                 "store": "pgvector",

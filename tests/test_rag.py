@@ -50,7 +50,6 @@ def _query(scene="exam_failure", distortion=("以偏概全",), fit=InterventionF
 def test_index_loaded_all_collections(index) -> None:
     collections = index.collections()
     assert "student_reply" in collections
-    assert "ban" in collections
     assert "exercise" in collections
 
 
@@ -65,7 +64,7 @@ def test_structured_query_is_not_raw_text() -> None:
 
 
 def test_four_step_pipeline_produces_traceable_result(retriever) -> None:
-    result = retriever.search(_query(), collections=["student_reply", "ban"])
+    result = retriever.search(_query(), collections=["student_reply"])
     assert result.recalled_vector, "向量召回应有结果"
     assert result.recalled_bm25, "BM25 召回应有结果"
     assert result.fused, "RRF 融合应有结果"
@@ -78,34 +77,32 @@ def test_four_step_pipeline_produces_traceable_result(retriever) -> None:
         assert card.final_score == card.rerank_score
 
 
-def test_selected_contains_strategy_and_ban_card(retriever) -> None:
-    """文档口径：轻量引导留两张 —— 回应策略卡 + 禁止说法卡。"""
-    result = retriever.search(_query(), collections=["student_reply", "ban"])
+def test_selected_contains_strategy_card(retriever) -> None:
+    """轻量引导轮应召回考试失利场景的策略卡 S01。"""
+    result = retriever.search(_query(), collections=["student_reply"])
     ids = [c.card_id for c in result.selected]
-    assert "scene_exam_failure" in ids
-    assert "ban_exam_failure" in ids
-    assert result.dynamic_k == 2
+    assert "S01" in ids
 
 
 def test_dynamic_k_limits_cards(retriever) -> None:
     result = retriever.search(
-        _query(fit=InterventionFit.需要练习), collections=["student_reply", "ban"]
+        _query(fit=InterventionFit.需要练习), collections=["student_reply"]
     )
     assert len(result.selected) <= result.dynamic_k == 4
 
 
 def test_bm25_finds_exact_term_better_than_vector(retriever) -> None:
     """BM25 靠"以偏概全"逐字命中，向量召回做不到这么准。"""
-    result = retriever.search(_query(), collections=["student_reply", "ban"])
+    result = retriever.search(_query(), collections=["student_reply"])
     bm25_ids = [c.card_id for c in result.recalled_bm25]
-    assert "scene_exam_failure" in bm25_ids
+    assert "S01" in bm25_ids
 
 
 def test_collection_isolation_exercise_not_visible_in_reply_round(retriever) -> None:
-    """学生共情轮只能看到回应卡和禁止卡，练习卡不可见。"""
-    result = retriever.search(_query(), collections=["student_reply", "ban"])
+    """学生共情轮只能看到回应卡，练习卡不可见。"""
+    result = retriever.search(_query(), collections=["student_reply"])
     assert all(not c.card_id.startswith("breath") for c in result.fused)
-    assert all(c.collection in {"student_reply", "ban"} for c in result.selected)
+    assert all(c.collection == "student_reply" for c in result.selected)
 
 
 def test_exercise_collection_returns_exercise_card(retriever) -> None:

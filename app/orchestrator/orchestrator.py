@@ -324,7 +324,7 @@ class Orchestrator:
         # 会挤占策略卡名额（实测出现过"痛感实验"在考试失利/焦虑场景入选）。
         t0 = time.perf_counter()
         query = build_query(outcome.emotion, needs)
-        retrieval = await self.retriever.asearch(query, collections=["student_reply", "ban"])
+        retrieval = await self.retriever.asearch(query, collections=["student_reply"])
         outcome.retrieved = list(retrieval.selected)
         trace.record(
             "strategy_retrieval",
@@ -361,7 +361,6 @@ class Orchestrator:
             theory_query,
             collections=["theory"],
             max_selected=self.settings.theory_top_k,
-            min_score=self.settings.theory_rerank_min_score,
         )
         outcome.theory = list(theory.selected)
         trace.record(

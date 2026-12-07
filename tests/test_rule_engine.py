@@ -63,23 +63,6 @@ def test_reply_follows_four_step_structure() -> None:
     assert question_marks == 1
 
 
-def test_banned_phrases_are_removed() -> None:
-    from app.schemas import RetrievedCard
-
-    emotion = infer_emotion("这次月考又考砸了，我真的太笨了")
-    needs = infer_needs("这次月考又考砸了，我真的太笨了", emotion)
-    ban = RetrievedCard(
-        card_id="ban_exam_failure",
-        collection="ban",
-        scene="exam_failure",
-        title="禁止说法",
-        text="一次考试有什么大不了",
-        payload={"bans": ["一次考试有什么大不了", "你就是不够努力"]},
-    )
-    reply = compose_reply("这次月考又考砸了，我真的太笨了", emotion, needs, cards=[ban])
-    assert "一次考试有什么大不了" not in reply
-
-
 def test_safety_reply_is_short_and_has_no_method() -> None:
     reply = compose_safety_reply()
     assert len(reply) < 220
