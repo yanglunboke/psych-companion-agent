@@ -120,6 +120,23 @@ class Settings(BaseSettings):
     #: 「宁缺毋滥」分界（空命中则本论不喂理论卡）。
     theory_rerank_min_score: float = 0.42
 
+    # ---------------- 话题停滞与自然转折 ----------------
+    #: 总开关。关掉后检测与提示都不生效，对话行为回到改造前。
+    stall_enabled: bool = True
+    #: 同一话题连续多少轮判为"打转"（含当前轮）。取 4 是保守值——两三轮的
+    #: 反复倾诉常常还是正常的情绪宣泄，四轮以上才开始像卡住。
+    stall_min_rounds: int = 4
+    #: 参与相似度计算的最近学生原话条数（含当前轮）
+    stall_window: int = 6
+    #: 转折后冷却多少轮不再转折，避免每轮都在转话题
+    stall_cooldown_rounds: int = 4
+    #: 相似度阈值。None 表示按 embedding 后端自动取标定值（bge-m3=0.62）。
+    #: 字面哈希后端没有语义能力，标定显示 same/diff 分布完全重合，故不设默认值，
+    #: 此时功能自动关闭；确实要用需显式配置本项。
+    stall_similarity_threshold: float | None = None
+    #: 按学生的停滞状态保留时长（秒）。超时清理，避免进程内状态无限增长。
+    stall_state_ttl_seconds: int = 7200
+
     # ---------------- Prompt 日志 ----------------
     #: 是否把每次 AI 调用的 system prompt / user message 落盘
     prompt_log_enabled: bool = True

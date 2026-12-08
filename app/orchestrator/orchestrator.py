@@ -93,6 +93,7 @@ class Orchestrator:
         profile_store,
         trace_store: TraceStore,
         router: ToolRouter | None = None,
+        stall_detector=None,
         trace_sink=None,
     ) -> None:
         self.settings = settings
@@ -109,6 +110,9 @@ class Orchestrator:
         self.profile_store = profile_store
         self.trace_store = trace_store
         self.router = router or ToolRouter()
+        #: 话题停滞检测器（可选）。不注入时编排行为与改造前一致，
+        #: 便于老测试与最小部署不被迫接受这个能力。
+        self.stall_detector = stall_detector
         self.trace_sink = trace_sink
         self._background: set[asyncio.Task] = set()
 
@@ -274,6 +278,7 @@ class Orchestrator:
                 "retrieved": [c.model_dump(mode="json") for c in outcome.retrieved],
                 "exercise": outcome.exercise.model_dump(mode="json") if outcome.exercise else None,
                 "escalation": outcome.escalation.model_dump(mode="json") if outcome.escalation else None,
+                "stall": outcome.stall.model_dump(mode="json") if outcome.stall else None,
                 "tool_calls": [log.model_dump(mode="json") for log in outcome.tool_calls],
             },
         )
@@ -302,6 +307,34 @@ class Orchestrator:
             detail=needs.reasoning,
         )
         outcome.needs = needs
+
+        # 话题停滞检测：判定是否"同一件事反复说、出不来"。
+        # 不调 LLM，只用相邻轮语义相似度 + 例外闸门；命中时给出一段
+        # 转折约束，随本轮 Prompt 一起下发（见 _react 尾部的 stall_hint）。
+        stall = None
+        if self.stall_detector is not None:
+            t0 = time.perf_counter()
+            stall = await self.stall_detector.detect(
+                student_id=req.student_id,
+                recent_turns=ctx.recent_turns,
+                current_text=ctx.current_text,
+                emotion=outcome.emotion,
+                needs=needs,
+                profile=ctx.profile,
+            )
+            outcome.stall = stall
+            trace.record(
+                "topic_stall",
+                key_args={
+                    "stalled": stall.stalled,
+                    "rounds": stall.rounds,
+                    "similarity": stall.similarity,
+                    "method": stall.method,
+                },
+                success=True,
+                duration_ms=(time.perf_counter() - t0) * 1000,
+                detail=stall.suppressed_reason or ("已触发转折" if stall.stalled else ""),
+            )
 
         plan: RoutePlan = self.router.plan_react(needs.intervention_fit, req.speaker)
         outcome.route = plan.route
@@ -390,6 +423,7 @@ class Orchestrator:
             retrieval.selected,
             theory_cards=outcome.theory,
             reflection_hint=ctx.reflection_hint,
+            stall_hint=stall.hint if stall and stall.stalled else None,
         ):
             if not chunks:
                 ttft = (time.perf_counter() - t0) * 1000

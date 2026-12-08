@@ -340,6 +340,9 @@ class ProfileSummary(BaseModel):
     risk_level: str = "low"
     last_cause: str | None = None
     emotion_trend: str = "平稳"
+    #: 情绪强度的指数平滑值。摘要里带上它，是为了让下游能判断"这一轮
+    #: 比历史基线高多少"——话题转折的抑制闸门依赖这个基线（见 topic_stall）。
+    intensity_ema: float = Field(default=0.0, description="情绪强度平滑基线")
 
     def to_prompt_text(self) -> str:
         if not any(
@@ -404,6 +407,28 @@ class ToolCallLog(BaseModel):
     ts: float = 0.0
 
 
+class StallSignal(BaseModel):
+    """话题停滞信号：学生是否在同一件事上反复打转。
+
+    ``rounds`` 是**同一话题连续轮数**（含当前轮），``similarity`` 是末尾
+    连续相似段的平均相似度。``stalled=False`` 时 ``suppressed_reason``
+    记录被哪道闸门拦下（冷却期 / 情绪恶化 / 历史不足），便于线上排查
+    "为什么该转折却没转折"。
+    """
+
+    stalled: bool = False
+    rounds: int = 0
+    similarity: float = 0.0
+    #: 相似度计算方式：embedding / char_ngram（降级）/ insufficient_history
+    method: str = ""
+    #: 命中但被抑制的原因；空串表示未被抑制
+    suppressed_reason: str = ""
+    #: 转折切入点（给模型的素材，不是要学生回答的问题）
+    angle: str = ""
+    #: 注入 Prompt 的完整提示文本
+    hint: str = ""
+
+
 class OrchestratorDecision(BaseModel):
     """Tool Router 的决策记录。"""
 
@@ -456,6 +481,8 @@ class ChatOutcome(BaseModel):
     exercise: ExerciseCard | None = None
     escalation: EscalationRecord | None = None
     reflection: ReflectionResult | None = None
+    #: 话题停滞与转折信号（含被抑制的原因）
+    stall: StallSignal | None = None
     tool_calls: list[ToolCallLog] = Field(default_factory=list)
     ttft_ms: float = 0.0
     total_ms: float = 0.0
@@ -528,6 +555,7 @@ __all__ = [
     "Route",
     "SessionContext",
     "Speaker",
+    "StallSignal",
     "StrategyCard",
     "StructuredQuery",
     "StudentProfile",

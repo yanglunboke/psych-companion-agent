@@ -149,6 +149,7 @@ class GuidanceWorker(BaseWorker):
         theory_cards: Sequence[RetrievedCard] = (),
         exercise_text: str | None = None,
         reflection_hint: str | None = None,
+        stall_hint: str | None = None,
     ) -> AsyncIterator[str]:
         """流式产出学生可见回复。"""
         content = build_user_message(
@@ -161,6 +162,7 @@ class GuidanceWorker(BaseWorker):
             theory_cards=theory_cards,
             exercise_text=exercise_text,
             reflection_hint=reflection_hint,
+            stall_hint=stall_hint,
         )
         agent = self.build_agent(GUIDANCE_SYSTEM_PROMPT, toolkit=await self.build_toolkit())
         think_filter = ThinkFilter()

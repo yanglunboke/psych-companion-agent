@@ -26,6 +26,7 @@ from app.orchestrator.escalate import EscalationService
 from app.orchestrator.orchestrator import Orchestrator
 from app.orchestrator.router import ToolRouter
 from app.orchestrator.safety import Lexicon, SafetyGate
+from app.orchestrator.stall import TopicStallDetector
 from app.rag.index import build_default_index
 from app.rag.embedding import build_embedder
 from app.rag.retriever import Retriever, RetrieverConfig
@@ -129,6 +130,8 @@ class Container:
         self.trace_store = TraceStore()
         self.reflection = ReflectionService()
         self.escalation = EscalationService(s)
+        # 话题停滞检测：复用检索用的同一个 embedder，避免再加载一份 bge 模型
+        self.stall_detector = TopicStallDetector(s, embedder=self.embedder)
 
         # ---- 四个 Worker ----
         self.emotion_worker = EmotionWorker(main_model)
@@ -157,6 +160,7 @@ class Container:
             profile_store=self.profile_store,
             trace_store=self.trace_store,
             router=ToolRouter(),
+            stall_detector=self.stall_detector,
         )
         logger.info(
             "容器就绪：卡片 %d 张，集合 %s",

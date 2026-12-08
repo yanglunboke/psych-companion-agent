@@ -230,6 +230,7 @@ def to_summary(profile: StudentProfile) -> ProfileSummary:
         risk_level=profile.risk_level,
         last_cause=profile.last_cause,
         emotion_trend=profile.emotion_trend,
+        intensity_ema=profile.intensity_ema,
     )
 
 
