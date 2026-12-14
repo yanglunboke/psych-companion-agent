@@ -56,6 +56,10 @@ async def build_profile_store(
     if settings.db_backend != "sql":
         return InMemoryProfileStore(), {"backend": "memory", "detail": "进程内实现"}
 
+    # 二者都配时 postgres_dsn 优先（生产用它指向真库）。
+    # 注意：测试里若要指定 sqlite 临时库，必须同时清掉 POSTGRES_DSN ——
+    # 否则 pydantic 会从 .env 读到生产的 Postgres 串把它顶掉。
+    # conftest 已经做了这件事，见其中对 POSTGRES_DSN 的清除。
     dsn = settings.postgres_dsn or settings.sql_dsn
     try:
         from app.memory.sql_impl import SqlProfileStore
