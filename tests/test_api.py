@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 
 import pytest
@@ -42,6 +43,43 @@ def test_frontend_served_by_same_app(client) -> None:
         response = client.get(path)
         assert response.status_code == 200
         assert content_type in response.headers["content-type"]
+
+
+def test_static_assets_are_cache_busted(client) -> None:
+    """首页引用的 css/js 必须带内容哈希版本号，且静态资源禁止隐式缓存。
+
+    锁的是实测踩过的坑：``/static/style.css`` 这种固定 URL 被浏览器缓存后，
+    改完样式刷新也不生效，用户看到的一直是旧界面。修法是两层 ——
+    HTML 里的引用带 ``?v=<内容哈希>``，StaticFiles 再强制 ``no-cache``。
+    """
+    page = client.get("/")
+    assert page.status_code == 200
+    # 引用的两个资源都要带 ?v= 版本号
+    for asset in ("style.css", "app.js"):
+        assert re.search(
+            r'(?:href|src)="/static/' + re.escape(asset) + r'\?v=[0-9a-f]{6,}"',
+            page.text,
+        ), f"{asset} 的引用缺少内容哈希版本号"
+
+    # 静态资源必须显式禁止浏览器隐式缓存（否则刷新也拿旧文件）
+    css = client.get("/static/style.css")
+    assert css.status_code == 200
+    assert "no-cache" in css.headers.get("cache-control", "")
+
+
+def test_asset_version_follows_content(tmp_path, monkeypatch) -> None:
+    """内容变了版本号就要变，内容没变就要稳定。"""
+    from app import main as main_module
+
+    target = tmp_path / "probe.css"
+    target.write_text("a{color:red}", encoding="utf-8")
+    monkeypatch.setattr(main_module, "STATIC_DIR", tmp_path)
+
+    v1 = main_module._asset_version("probe.css")
+    assert main_module._asset_version("probe.css") == v1, "内容未变时版本号应当稳定"
+
+    target.write_text("a{color:blue}", encoding="utf-8")
+    assert main_module._asset_version("probe.css") != v1, "内容变了版本号必须跟着变"
 
 
 def test_mock_chat_does_not_write_sql(tmp_path, monkeypatch) -> None:
