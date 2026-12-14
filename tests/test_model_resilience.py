@@ -78,8 +78,15 @@ def test_factory_status_reports_configured_provider() -> None:
     factory = ModelFactory(settings)
     factory.create("main")
     status = factory.status()
-    assert {s["purpose"] for s in status} == {"main", "risk"}
+    # 三个用途都要报：教师端有自己的 max_tokens 额度，未实例化时也要如实
+    # 暴露它用的模型名，否则 /health 上看不出教师端到底挂在哪条通道上。
+    assert {s["purpose"] for s in status} == {"main", "risk", "teacher"}
     assert all(s["backend"] == "mock" for s in status)
+
+    by_purpose = {s["purpose"]: s for s in status}
+    # teacher 走的是主模型通道，不能落进 risk 分支报成风险小模型
+    assert by_purpose["teacher"]["model"] == settings.model_name
+    assert by_purpose["risk"]["model"] == settings.risk_model_name
 
 
 def test_factory_without_fallback_raises_on_bad_config() -> None:

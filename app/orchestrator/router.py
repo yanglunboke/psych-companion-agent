@@ -76,8 +76,34 @@ class ToolRouter:
         self,
         fit: InterventionFit,
         speaker: Speaker,
+        teacher_mode=None,
     ) -> RoutePlan:
-        """常规对话：按需调用。"""
+        """常规对话：按需调用。
+
+        老师端是**另一条链路**，不是学生链路的裁剪版：
+
+        * 不跑需求澄清（那是给学生情绪找干预档位用的，老师没有
+          ``intervention_fit``）；
+        * 不推学生练习卡；
+        * 不写学生的长期侧写（老师说的话不是学生的情绪证据）；
+        * 走 ``teacher_retrieval`` + ``teacher_guidance``。
+        """
+        if speaker == Speaker.老师:
+            mode_label = getattr(teacher_mode, "value", teacher_mode) or "individual"
+            return RoutePlan(
+                route=Route.REACT,
+                steps=["teacher_retrieval", "teacher_guidance"],
+                skipped=[
+                    "need_clarification",
+                    "strategy_retrieval",
+                    "theory_retrieval",
+                    "resource_suggestion",
+                    "positive_guidance",
+                    "topic_stall",
+                ],
+                reason=f"教师端链路；teacher_mode={mode_label}；不做学生侧情绪与需求推断",
+            )
+
         steps = ["need_clarification", "strategy_retrieval", "positive_guidance"]
         skipped: list[str] = []
 
@@ -85,13 +111,6 @@ class ToolRouter:
             steps.append("resource_suggestion")
         else:
             skipped.append("resource_suggestion")
-
-        if speaker == Speaker.老师:
-            # 老师端不推学生练习卡（文档未定义老师侧行为，这里取最小惊讶策略）
-            if "resource_suggestion" in steps:
-                steps.remove("resource_suggestion")
-                skipped.append("resource_suggestion")
-            skipped.append("student_support_reply")
 
         return RoutePlan(
             route=Route.REACT,

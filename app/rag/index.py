@@ -158,6 +158,7 @@ def default_card_files(data_dir: Path) -> list[Path]:
         data_dir / "cards" / "crisis_cards.json",
         data_dir / "cards" / "exercise_cards.json",
         data_dir / "cards" / "theory_cards.json",
+        data_dir / "cards" / "teacher_cards.json",
     ]
 
 

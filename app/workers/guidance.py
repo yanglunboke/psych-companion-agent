@@ -164,7 +164,31 @@ class GuidanceWorker(BaseWorker):
             reflection_hint=reflection_hint,
             stall_hint=stall_hint,
         )
-        agent = self.build_agent(GUIDANCE_SYSTEM_PROMPT, toolkit=await self.build_toolkit())
+
+        # 先带工具跑。工具只是"够不着卡时自己再取一张"的补充手段，卡本身
+        # 已由编排器检索好并写进上面的消息里，所以这条路失败也不致命。
+        emitted = False
+        async for delta in self._stream_once(content, use_tools=True):
+            emitted = True
+            yield delta
+
+        if not emitted:
+            # 空回复的唯一实测成因：模型反复发起工具调用，撞上 ReAct 迭代
+            # 上限（max_iters=4）被强制中断，一轮正文都没吐出来——学生看到
+            # 的就是"这轮没有可展示的回复"。此时把工具摘掉重跑一次：卡在
+            # 消息里，不调工具也能答，比空着回去好得多。
+            logger.warning(
+                "积极引导首跑未产出正文（疑似工具调用撞上迭代上限 max_iters=%s），"
+                "摘掉工具重试一次",
+                self.max_iters,
+            )
+            async for delta in self._stream_once(content, use_tools=False):
+                yield delta
+
+    async def _stream_once(self, content: str, *, use_tools: bool) -> AsyncIterator[str]:
+        """跑一次 Agent，产出学生可见正文增量。"""
+        toolkit = await self.build_toolkit() if use_tools else None
+        agent = self.build_agent(GUIDANCE_SYSTEM_PROMPT, toolkit=toolkit)
         think_filter = ThinkFilter()
         started = False
         async for evt in agent.reply_stream(UserMsg(name="student", content=content)):

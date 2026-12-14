@@ -41,6 +41,22 @@ class Speaker(str, Enum):
     老师 = "teacher"
 
 
+class TeacherMode(str, Enum):
+    """老师端的三种工作模式。
+
+    老师不是来求安慰的，是来求助"我接下来该怎么做"。三种模式的差别在于
+    产出物的形态：个体/集体要的是可执行的话术与步骤，教案要的是可直接
+    进课堂的结构化方案。
+    """
+
+    #: 学生个体问题的安抚与应对建议
+    个体安抚 = "individual"
+    #: 班级/群体的安抚与引导（班会、集体情绪事件）
+    集体安抚 = "group"
+    #: 按老师给的课题或素材生成教案
+    教案 = "lesson_plan"
+
+
 class Collection(str, Enum):
     """策略知识库集合（文档：靠 collection 做隔离）。"""
 
@@ -51,6 +67,8 @@ class Collection(str, Enum):
     THEORY = "theory"
     #: 危机/高危场景卡（S30-S38），独立集合，避免被常规 ReAct 检索误拉
     CRISIS = "crisis"
+    #: 教师端策略卡（J/T/D/F 四类），只给老师端三种模式检索
+    TEACHER = "teacher"
 
 
 class RiskSource(str, Enum):
@@ -498,6 +516,8 @@ class ChatRequest(BaseModel):
     student_id: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=4000)
     speaker: Speaker = Speaker.学生
+    #: 仅 speaker=teacher 时生效。老师端三种模式产出物不同，默认个体安抚。
+    teacher_mode: TeacherMode = TeacherMode.个体安抚
     seed_profile: StudentProfile | None = None
 
 

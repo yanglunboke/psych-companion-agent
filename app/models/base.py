@@ -33,7 +33,7 @@ from app.observability.prompt_logger import (
 
 logger = logging.getLogger(__name__)
 
-Purpose = Literal["main", "risk"]
+Purpose = Literal["main", "risk", "teacher"]
 
 
 class ResilientChatModel(ChatModelBase):
@@ -216,14 +216,32 @@ class ModelFactory:
                 )
                 name = settings.risk_model_name
             else:
+                # 教师端要单独的额度：它的产出物是 250–900 字的结构化方案，
+                # 学生端回复硬约束在 200 字内。共用一个 max_tokens 只有两种
+                # 结果 —— 要么教师端吐不出正文，要么学生端为用不到的额度
+                # 多付首字延迟。
+                max_tokens = (
+                    settings.teacher_max_tokens
+                    if purpose == "teacher"
+                    else settings.model_max_tokens
+                )
+                # 教师端的推理深度单独配置：它要的是"照着能做的步骤"，
+                # 产出结构由提示词定死，多推理换不来更多信息，只会推高
+                # 首字延迟（实测 low 让 ttft 从 13.5s 降到 3.7s）。
+                effort = (
+                    settings.teacher_reasoning_effort
+                    if purpose == "teacher"
+                    else settings.model_reasoning_effort
+                )
                 primary = build_openai_model(
                     model=settings.model_name,
                     base_url=settings.model_base_url,
                     api_key=settings.model_api_key,
                     temperature=settings.model_temperature,
-                    max_tokens=settings.model_max_tokens,
+                    max_tokens=max_tokens,
                     extra_headers=dict(settings.model_extra_headers),
                     timeout=settings.model_timeout,
+                    reasoning_effort=effort,
                 )
                 name = settings.model_name
         except Exception as exc:  # noqa: BLE001
@@ -247,15 +265,17 @@ class ModelFactory:
     def status(self) -> list[dict[str, Any]]:
         """各用途模型当前状态（供 /health 如实暴露）。"""
         out: list[dict[str, Any]] = []
-        for purpose in ("main", "risk"):
+        for purpose in ("main", "risk", "teacher"):
             instance = self._instances.get(purpose)
             if instance is None:
+                # 未实例化的用途也要报对模型名：teacher 走的是主模型通道，
+                # 落进 risk 分支会把"教师端实际用的模型"报成风险小模型。
                 out.append(
                     {
                         "purpose": purpose,
-                        "model": self.settings.model_name
-                        if purpose == "main"
-                        else self.settings.risk_model_name,
+                        "model": self.settings.risk_model_name
+                        if purpose == "risk"
+                        else self.settings.model_name,
                         "backend": self.settings.model_provider,
                         "fallback_reason": None,
                     }

@@ -37,8 +37,27 @@ class Settings(BaseSettings):
     model_base_url: str = "https://api.openai.com/v1"
     model_api_key: str = ""
     model_temperature: float = 0.3
-    model_max_tokens: int = 1024
+    #: 单次输出上限。推理型模型的 reasoning_content 也计入这个额度，1024 在
+    #: 实测中会被推理吃掉大半，导致正文说半句就断（末尾停在"如果这种"）。
+    model_max_tokens: int = 2048
+    #: 教师端单次输出上限。刻意比学生端高：教师端产出物是几百到上千字的
+    #: 结构化方案，推理型模型先吃掉一大截 reasoning_content —— 实测同一段
+    #: 教案请求，推理一次烧掉 2.7 万字、正文还要 2800 字，2048 额度下
+    #: **一个正文都不吐**（直连验证：2048 → 0 字，4096 → 546 字）。
+    #: 4096 对教案模式仍偏紧：推理多一点就会在流程中段被截断（实测停在
+    #: "安排一次"），故给到 6144。学生端回复硬约束在 200 字内，不需要
+    #: 这么高的额度，也不该为它付首字延迟。
+    teacher_max_tokens: int = 6144
     model_timeout: float = 60.0
+    #: 推理深度（none/minimal/low/medium/high/xhigh）。留空则由服务端默认值
+    #: 决定；设 low 能明显降低首字延迟，代价是共情措辞的细致度。
+    model_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
+    #: 教师端专用的推理深度。与学生端分开的理由是**两边要的东西不同**：
+    #: 学生端靠细腻的共情措辞，值得多花几秒推理；教师端要的是"照着能做的
+    #: 步骤"，产出的结构由提示词定死了，推理再久也换不来更多信息。
+    #: 实测同一段集体安抚请求：默认 → ttft 13.5s / 总 45s+ / 推理 1.08 万字；
+    #: low → ttft 3.7s / 总 17.3s / 推理 466 字，正文反而更完整。
+    teacher_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = "low"
     #: 额外的 HTTP 头（OpenRouter 需要 HTTP-Referer / X-Title 等）
     model_extra_headers: dict[str, str] = Field(default_factory=dict)
     #: 真实模型不可用（鉴权失败/网络不通）时，是否透明降级到本地规则模型

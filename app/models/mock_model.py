@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from app.models.rule_engine import (
     compose_reply,
     compose_safety_reply,
+    compose_teacher_guidance,
     compose_teacher_reply,
     infer_emotion,
     infer_needs,
@@ -244,6 +245,19 @@ class RuleBasedChatModel(ChatModelBase):
         role = self._worker_role(messages)
         ctx = _extract_context(messages)
         text = str(ctx.get("text") or _last_user_text(messages))
+
+        # ---- 教师端 ----
+        if role.startswith("teacher_"):
+            from app.models.rule_engine import compose_teacher_guidance  # noqa: PLC0415
+
+            mode = str(ctx.get("teacher_mode") or "individual")
+            # 危机标记由编排器显式写进上下文块，不从提示文案里猜字
+            crisis = bool(ctx.get("teacher_crisis")) or mode == "crisis"
+            if mode not in ("individual", "group", "lesson_plan"):
+                mode = "individual"
+            return compose_teacher_guidance(
+                text, mode, ctx.get("cards") or [], crisis=crisis
+            )
 
         if role == "safety":
             return compose_safety_reply()

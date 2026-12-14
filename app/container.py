@@ -30,10 +30,12 @@ from app.orchestrator.stall import TopicStallDetector
 from app.rag.index import build_default_index
 from app.rag.embedding import build_embedder
 from app.rag.retriever import Retriever, RetrieverConfig
+from app.rag.teacher_retriever import TeacherRetriever
 from app.workers.emotion import EmotionWorker, RiskScorer
 from app.workers.exercise import ExerciseWorker
 from app.workers.guidance import GuidanceWorker
 from app.workers.needs import NeedsWorker
+from app.workers.teacher import TeacherWorker
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +146,17 @@ class Container:
             exercise_worker=self.exercise_worker,
         )
 
+        # ---- 教师端 ----
+        # 教师卡单独一条检索链路：教师卡没有 scene 键 / applicable_fit /
+        # distortions，塞进学生侧的检索器会拿不到 0.90 的字段分。
+        self.teacher_retriever = TeacherRetriever(self.card_index)
+        # 必须取 "teacher" 用途的实例，不能复用 main_model：两者的
+        # max_tokens 不同（教师端 4096、学生端 2048）。复用 main_model 会让
+        # teacher_max_tokens 配置整个失效，集体安抚与教案模式因为额度被
+        # reasoning_content 吃干净而**一个字正文都不吐**（实测 2048→0 字）。
+        teacher_model = self.model_factory.create("teacher")
+        self.teacher_worker = TeacherWorker(teacher_model)
+
         # ---- 编排器 ----
         self.orchestrator = Orchestrator(
             s,
@@ -161,6 +174,8 @@ class Container:
             trace_store=self.trace_store,
             router=ToolRouter(),
             stall_detector=self.stall_detector,
+            teacher_worker=self.teacher_worker,
+            teacher_retriever=self.teacher_retriever,
         )
         logger.info(
             "容器就绪：卡片 %d 张，集合 %s",

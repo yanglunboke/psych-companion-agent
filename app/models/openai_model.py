@@ -17,7 +17,6 @@ from agentscope.model import ChatModelBase, OpenAIChatModel
 
 
 def build_openai_model(
-    *,
     model: str,
     base_url: str,
     api_key: str,
@@ -26,6 +25,7 @@ def build_openai_model(
     stream: bool = True,
     extra_headers: dict[str, str] | None = None,
     timeout: float = 60.0,
+    reasoning_effort: str | None = None,
 ) -> ChatModelBase:
     """构造一个 OpenAI 兼容的聊天模型。"""
     if not api_key:
@@ -41,6 +41,10 @@ def build_openai_model(
     parameters = OpenAIChatModel.Parameters(
         temperature=temperature,
         max_tokens=max_tokens,
+        # 推理型模型（如 MiniMax-M3.1）默认会先吐一大段 reasoning_content，
+        # 这部分同样计入 max_tokens。给结构化输出 Worker 设 low，能把首字延迟
+        # 从 6 秒级降到 1 秒级；不设则由服务端默认值决定。
+        reasoning_effort=reasoning_effort,
     )
     client_kwargs: dict[str, Any] = {"timeout": timeout}
     if extra_headers:

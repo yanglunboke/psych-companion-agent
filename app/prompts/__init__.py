@@ -17,6 +17,10 @@ from app.prompts.templates import (
     RISK_SYSTEM_PROMPT,
     SAFETY_SYSTEM_PROMPT,
     STALL_TRANSITION_HINT,
+    TEACHER_CRISIS_PROMPT,
+    TEACHER_GROUP_PROMPT,
+    TEACHER_INDIVIDUAL_PROMPT,
+    TEACHER_LESSON_PLAN_PROMPT,
 )
 from app.schemas import EmotionResult, NeedResult, ProfileSummary, RetrievedCard, Turn
 
@@ -90,7 +94,7 @@ def build_user_message(
     blocks.append(text)
     if recent_turns:
         blocks.append("")
-        blocks.append("【最近 12 轮原话】")
+        blocks.append("【最近 12 轮原话｜仅作背景参考，不要在本轮回复中复述或主动提起】")
         for turn in recent_turns:
             role = {"student": "学生", "assistant": "陪伴助手", "teacher": "老师"}.get(
                 turn.role, turn.role
@@ -140,6 +144,107 @@ def build_user_message(
     return "\n".join(blocks)
 
 
+def build_teacher_message(
+    *,
+    text: str,
+    mode_label: str,
+    mode_goal: str,
+    mode_value: str = "",
+    recent_turns: Sequence[Turn] = (),
+    cards: Sequence[RetrievedCard] = (),
+    student_note: str | None = None,
+    crisis_hint: str | None = None,
+) -> str:
+    """把老师端的本轮上下文拼成一条用户消息。
+
+    与学生端的区别：
+
+    * 老师的原话不是"学生这一轮的原话"，标题必须准确 —— 混了角色，
+      模型会掉回学生端口吻，开始安慰老师而不是给方案；
+    * 不带情绪识别 JSON、不带需求澄清 JSON。那些字段是给学生侧编排用的，
+      喂给老师端只会让模型去分析学生情绪，而老师要的是"我该怎么做"；
+    * **带卡片全文**（建议步骤 + 不要这样说 + 可以这样说）。学生端只需
+      用到卡的「必须步骤」，老师端的「可以这样说」本身就是产出物的一半，
+      漏掉它模型就只剩空泛建议。
+    """
+    blocks: list[str] = []
+    blocks.append("<<CTX>>")
+    blocks.append(
+        _dump(
+            {
+                "speaker": "teacher",
+                # 两个字段都给：``teacher_mode`` 是机器可读的枚举值（离线规则
+                # 模型与后续审计都靠它），``teacher_mode_label`` 是给人看的中文名。
+                # 只给中文名会让离线模型判不出模式。
+                "teacher_mode": mode_value or mode_label,
+                "teacher_mode_label": mode_label,
+                "teacher_crisis": crisis_hint is not None,
+                "text": text,
+                "recent_turns": [
+                    {"role": t.role, "content": t.content, "ts": t.ts} for t in recent_turns
+                ],
+                "cards": [
+                    {
+                        "card_id": c.card_id,
+                        "scene": c.scene,
+                        "title": c.title,
+                        "text": c.text,
+                        "payload": c.payload,
+                    }
+                    for c in cards
+                ],
+            }
+        )
+    )
+    blocks.append("<<END>>")
+    blocks.append("")
+    blocks.append(f"【当前模式】{mode_label}")
+    blocks.append(mode_goal)
+    blocks.append("")
+    blocks.append("【老师这一轮的原话】")
+    blocks.append(text)
+
+    if recent_turns:
+        blocks.append("")
+        blocks.append("【最近几轮对话｜仅作背景参考，不要在本轮输出里复述或罗列】")
+        for turn in recent_turns:
+            role = {"student": "学生", "assistant": "助手", "teacher": "老师"}.get(
+                turn.role, turn.role
+            )
+            blocks.append(f"{role}：{turn.content}")
+
+    if student_note:
+        blocks.append("")
+        blocks.append("【这名学生的既有侧写｜可作背景，不要直接讲给老师听】")
+        blocks.append(student_note)
+
+    if cards:
+        blocks.append("")
+        blocks.append("【本轮检索到的教师策略卡】")
+        blocks.append(
+            "这些卡是本轮的执行依据：先按卡的「建议步骤」落地，"
+            "「可以这样说」可改写但保留原意，「不要这样说」里的说法一律不许出现。"
+        )
+        for card in cards:
+            blocks.append("")
+            blocks.append(f"〔{card.card_id}｜{card.scene}〕")
+            blocks.append(card.text)
+    else:
+        blocks.append("")
+        blocks.append("【本轮没有检索到匹配的策略卡】")
+        blocks.append(
+            "不要编造所谓「标准流程」。就按你的专业判断给最小可执行的建议，"
+            "并在措辞上更保守：多问一句、少断言一句。"
+        )
+
+    if crisis_hint:
+        blocks.append("")
+        blocks.append("【本轮特别提醒】")
+        blocks.append(crisis_hint)
+
+    return "\n".join(blocks)
+
+
 __all__ = [
     "EMOTION_SYSTEM_PROMPT",
     "GUIDANCE_SYSTEM_PROMPT",
@@ -147,5 +252,10 @@ __all__ = [
     "RISK_SYSTEM_PROMPT",
     "SAFETY_SYSTEM_PROMPT",
     "STALL_TRANSITION_HINT",
+    "TEACHER_CRISIS_PROMPT",
+    "TEACHER_GROUP_PROMPT",
+    "TEACHER_INDIVIDUAL_PROMPT",
+    "TEACHER_LESSON_PLAN_PROMPT",
+    "build_teacher_message",
     "build_user_message",
 ]
